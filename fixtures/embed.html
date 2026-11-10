@@ -92,7 +92,7 @@
       switch (b.dataset.send) {
         case "ready": send("ready", { agentName: "Fixture agent", color: "#226ED8" }); break;
         case "newchat": send("session", { userId: sdk ? sdk.userId : uuid(), sessionId: uuid() }); break;
-        case "badsession": send("session", { userId: "\"</script><script>alert(1)</script>", sessionId: "NOT-A-UUID" }); break;
+        case "badsession": send("session", { userId: "\"<\/script><script>alert(1)<\/script>", sessionId: "NOT-A-UUID" }); break;
         case "message": counter++; lastId = "msg-" + Date.now() + "-" + counter; history.push(lastId); send("message", { id: lastId, role: "agent", followup: false }); break;
         case "handoff": send("handoff", { active: true }); break;
         case "error": send("error", { code: "network", message: "Fixture error" }); break;
