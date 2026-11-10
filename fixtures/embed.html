@@ -1,0 +1,127 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Bridge fixture</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px -apple-system, system-ui, sans-serif; margin: 0;
+         padding: calc(env(safe-area-inset-top) + 8px) 12px calc(env(safe-area-inset-bottom) + 12px); }
+  header { display: flex; justify-content: space-between; align-items: center; }
+  h1 { font-size: 16px; margin: 0; }
+  button { font: inherit; margin: 3px 2px; padding: 6px 8px; }
+  pre { font-size: 11px; white-space: pre-wrap; word-break: break-all; background: rgba(127,127,127,.12); padding: 6px; border-radius: 6px; }
+  section { margin-top: 10px; }
+  iframe { width: 100%; height: 60px; border: 1px dashed #999; }
+</style>
+</head>
+<body>
+<!--
+  Stands in for fe's widget page in SDK mode (spec section 2, bridge v1) so the native SDKs
+  can be tested before fe ships it. Served by fixtures/server.py at /chat/<agentId>/embed.
+-->
+<header><h1>Bridge fixture</h1><button id="close">Close ✕</button></header>
+<section><b>__SASANA_SDK__</b><pre id="init"></pre><div id="query"></div></section>
+<section>
+  <b>Page → native</b><br>
+  <button data-send="ready">ready</button>
+  <button data-send="newchat">session (new chat)</button>
+  <button data-send="badsession">session (invalid)</button>
+  <button data-send="message">message</button>
+  <button data-send="handoff">handoff on</button>
+  <button data-send="error">error</button>
+  <br>
+  <button data-url="https://sasana.ai">openUrl https</button>
+  <button data-url="tel:+6281234567">openUrl tel</button>
+  <button data-url="mailto:help@example.com">openUrl mailto</button>
+  <button data-url="intent://scan/#Intent;scheme=zxing;package=com.example;end">openUrl intent</button>
+  <button data-url="javascript:alert(1)">openUrl javascript</button>
+  <button data-url="file:///etc/hosts">openUrl file</button>
+  <button data-url="myapp://deep">openUrl custom</button>
+  <br>
+  <a href="https://example.com/off-origin">plain off-origin link</a> ·
+  <a href="tel:+6281234567">plain tel link</a>
+</section>
+<section><b>Attachments</b> <span id="attachInfo"></span><br><input id="attach" type="file"></section>
+<section><b>Cross-origin iframe</b> (should report no ids, no bridge)<br><iframe id="xo"></iframe></section>
+<section><b>Log</b><pre id="log"></pre></section>
+<script>
+(function () {
+  "use strict";
+  var log = function (s) { var el = document.getElementById("log"); el.textContent = new Date().toISOString().slice(11, 19) + " " + s + "\n" + el.textContent; };
+  var sdk = window.__SASANA_SDK__;
+  document.getElementById("init").textContent = sdk ? JSON.stringify(sdk, null, 1) : "(not injected)";
+  document.getElementById("query").textContent = location.search;
+
+  function postToHost(msg) {
+    var s = JSON.stringify(msg);
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sasana) {
+      window.webkit.messageHandlers.sasana.postMessage(msg);
+    } else if (window.sasanaHost) {
+      window.sasanaHost.postMessage(s);
+    } else {
+      log("no host bridge");
+      return;
+    }
+    log("→ " + s);
+  }
+  function send(type, payload) { postToHost({ v: 1, type: type, payload: payload || {} }); }
+  function uuid() { return crypto.randomUUID ? crypto.randomUUID() :
+    "10000000-1000-4000-8000-100000000000".replace(/[018]/g, function (c) { return (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16); }); }
+
+  var counter = 0, lastId = null, history = [];
+  window.SasanaBridge = {
+    receive: function (msg) {
+      log("← " + JSON.stringify(msg));
+      if (!msg || msg.v !== 1) return;
+      if (msg.type === "resume") {
+        var since = msg.payload && msg.payload.lastSeenMessageId;
+        var idx = history.indexOf(since);
+        var newer = idx < 0 ? history.length : history.length - idx - 1;
+        send("missed", { count: since ? newer : 0, lastMessageId: history.length ? history[history.length - 1] : (since || null) });
+      } else if (msg.type === "resetSession") {
+        if (sdk) sdk.sessionId = msg.payload.sessionId;
+        document.getElementById("init").textContent = JSON.stringify(sdk, null, 1);
+      }
+    }
+  };
+
+  document.querySelectorAll("[data-send]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      switch (b.dataset.send) {
+        case "ready": send("ready", { agentName: "Fixture agent", color: "#226ED8" }); break;
+        case "newchat": send("session", { userId: sdk ? sdk.userId : uuid(), sessionId: uuid() }); break;
+        case "badsession": send("session", { userId: "\"</script><script>alert(1)</script>", sessionId: "NOT-A-UUID" }); break;
+        case "message": counter++; lastId = "msg-" + Date.now() + "-" + counter; history.push(lastId); send("message", { id: lastId, role: "agent", followup: false }); break;
+        case "handoff": send("handoff", { active: true }); break;
+        case "error": send("error", { code: "network", message: "Fixture error" }); break;
+      }
+    });
+  });
+  document.querySelectorAll("[data-url]").forEach(function (b) {
+    b.addEventListener("click", function () { send("openUrl", { url: b.dataset.url }); });
+  });
+  document.getElementById("close").addEventListener("click", function () { send("close", {}); });
+
+  // Attachments rule from spec section 2 and the ops#249 iOS spike.
+  var a = (sdk && sdk.attachments) || { photos: true, camera: true, files: true };
+  var input = document.getElementById("attach");
+  var docs = "application/pdf,.doc,.docx,.txt";
+  if (!a.photos && !a.camera && !a.files) { input.hidden = true; }
+  else if (!a.camera) { input.setAttribute("accept", docs); }
+  else { input.setAttribute("accept", "image/*," + docs); }
+  document.getElementById("attachInfo").textContent = "accept=" + (input.getAttribute("accept") || "(hidden)");
+  input.addEventListener("change", function () { log("picked " + [].map.call(input.files, function (f) { return f.name + " " + f.type; }).join(", ")); });
+
+  // Cross-origin iframe probe: the server also answers on the "other" origin (see server.py).
+  var other = new URLSearchParams(location.search).get("otherOrigin");
+  if (other) document.getElementById("xo").src = other + "/probe";
+  else document.getElementById("xo").srcdoc = "<p style='font:12px sans-serif'>pass ?otherOrigin= to test</p>";
+  window.addEventListener("message", function (e) { if (e.data && e.data.probe) log("iframe probe from " + e.origin + ": " + JSON.stringify(e.data)); });
+
+  log("loaded, sdk=" + !!sdk);
+})();
+</script>
+</body>
+</html>
