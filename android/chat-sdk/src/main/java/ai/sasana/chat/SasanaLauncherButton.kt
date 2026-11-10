@@ -59,9 +59,12 @@ public class SasanaLauncherButton @JvmOverloads constructor(
         badge.setPadding(dp(5), 0, dp(5), 0)
         badge.background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.RED) }
         badge.elevation = dp(7).toFloat()
-        addView(badge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
+        addView(badge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(0, -dp(4), -dp(4), 0) })
 
-        setPadding(dp(4), dp(4), dp(4), dp(4))
+        // Room for the shadow and the badge; never clip them to a square.
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+        clipChildren = false
+        clipToPadding = false
         setOnClickListener { Sasana.present() }
         render()
     }
