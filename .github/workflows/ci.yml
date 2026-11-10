@@ -37,11 +37,11 @@ jobs:
           xcodebuild test -scheme SasanaChat \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath .build/xcode | xcbeautify || exit ${PIPESTATUS[0]}
-      - name: Build example app (dev environment)
+      - name: Example app (dev environment) and its hosted tests (Keychain)
         run: |
-          xcodebuild build -project ios/Example/SasanaChatExample.xcodeproj -scheme SasanaChatExample \
-            -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath .build/example CODE_SIGNING_ALLOWED=NO | xcbeautify || exit ${PIPESTATUS[0]}
+          xcodebuild test -project ios/Example/SasanaChatExample.xcodeproj -scheme SasanaChatExample \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath .build/example | xcbeautify || exit ${PIPESTATUS[0]}
 
   android:
     name: Android SDK and example
@@ -58,4 +58,4 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: SDK unit tests, lint, release build, example app (dev environment)
-        run: ./gradlew --no-daemon :chat-sdk:testReleaseUnitTest :chat-sdk:lintRelease :chat-sdk:assembleRelease :example:assembleDebug
+        run: ./gradlew --no-daemon :chat-sdk:testReleaseUnitTest :chat-sdk:lintRelease :chat-sdk:assembleRelease :example:assembleDebug :example:assembleRelease
