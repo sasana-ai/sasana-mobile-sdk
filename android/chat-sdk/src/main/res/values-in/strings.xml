@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sasana_chat_attach_photos">Galeri foto</string>
+    <string name="sasana_chat_attach_camera">Ambil foto</string>
+    <string name="sasana_chat_attach_files">Pilih file</string>
+</resources>

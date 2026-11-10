@@ -9,7 +9,7 @@ fail() { echo "check-version: $*" >&2; exit 1; }
 
 ios_version=$(sed -n 's/.*static let sdkVersion = "\(.*\)".*/\1/p' ios/Sources/SasanaChat/SasanaVersion.swift)
 ios_protocol=$(sed -n 's/.*static let bridgeProtocol = \([0-9]*\).*/\1/p' ios/Sources/SasanaChat/SasanaVersion.swift)
-android_protocol=$(sed -n 's/.*const val BRIDGE_PROTOCOL = \([0-9]*\).*/\1/p' android/chat-sdk/src/main/java/ai/sasana/chat/SasanaVersion.kt)
+android_protocol=$(sed -n 's/.*const val BRIDGE_PROTOCOL: Int = \([0-9]*\).*/\1/p' android/chat-sdk/src/main/java/ai/sasana/chat/SasanaVersion.kt)
 
 [ "$ios_version" = "$version" ] || fail "iOS sdkVersion '$ios_version' != VERSION '$version'"
 [ -n "$ios_protocol" ] || fail "iOS bridgeProtocol not found"

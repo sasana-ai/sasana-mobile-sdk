@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sasana_chat_attach_photos">Photo library</string>
+    <string name="sasana_chat_attach_camera">Take photo</string>
+    <string name="sasana_chat_attach_files">Choose file</string>
+</resources>
