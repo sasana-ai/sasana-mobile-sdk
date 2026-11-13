@@ -22,6 +22,8 @@ public enum SasanaErrorCode {
     public static let invalidSession = "invalid_session"
     /// The agent configuration could not be loaded and nothing is cached.
     public static let configUnavailable = "config_unavailable"
+    /// `present()` was called before a successful `configure()`. Nothing is shown.
+    public static let notConfigured = "not_configured"
     /// `configure` got an agent id that is not a uuid.
     public static let invalidAgentId = "invalid_agent_id"
 }

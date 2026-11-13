@@ -10,7 +10,8 @@ let package = Package(
     targets: [
         .target(
             name: "SasanaChat",
-            path: "ios/Sources/SasanaChat"
+            path: "ios/Sources/SasanaChat",
+            resources: [.copy("PrivacyInfo.xcprivacy")]
         ),
         .testTarget(
             name: "SasanaChatTests",

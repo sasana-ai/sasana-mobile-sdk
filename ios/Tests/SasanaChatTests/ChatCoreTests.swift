@@ -99,6 +99,28 @@ final class ChatCoreTests: XCTestCase {
         XCTAssertTrue(r.unreadChanges.isEmpty)
     }
 
+    /// Review (Medium): with no last seen id the page would count the whole history as missed.
+    func testNoResumeWithoutALastSeenId() {
+        let r = CoreRecorder()
+        r.page("ready")
+        r.sent.removeAll()
+        r.core.appWillEnterForeground()
+        XCTAssertTrue(r.sent.isEmpty, "no resume with a nil lastSeenMessageId")
+    }
+
+    /// Review (Medium): a new session's history has none of the old session's ids.
+    func testSessionChangeClearsLastMessageId() {
+        let r = CoreRecorder(store: InMemoryStore(ids: StoredIds(userId: validUser, sessionId: validSession)))
+        r.page("ready")
+        r.page("message", ["id": "old-1", "role": "agent", "followup": false])
+        XCTAssertEqual(r.core.store.lastMessageId, "old-1")
+        r.page("session", ["userId": validUser, "sessionId": UUIDCheck.newV4()])
+        XCTAssertNil(r.core.store.lastMessageId)
+        r.sent.removeAll()
+        r.core.appWillEnterForeground()
+        XCTAssertTrue(r.sent.isEmpty, "no stale resume for the new session")
+    }
+
     func testNoResumeBeforeReady() {
         let r = CoreRecorder()
         r.core.appWillEnterForeground()

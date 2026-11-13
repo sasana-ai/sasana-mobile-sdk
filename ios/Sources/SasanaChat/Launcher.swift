@@ -73,24 +73,37 @@ extension Sasana {
     /// The launcher for UIKit screens: a view hosting `SasanaLauncherButton`, 56×56 pt.
     /// Hidden while the agent cannot be shown.
     public static func makeLauncherView(size: CGFloat = 56) -> UIView {
-        let hosting = UIHostingController(rootView: SasanaLauncherButton(size: size))
-        hosting.view.backgroundColor = .clear
-        hosting.view.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            hosting.view.widthAnchor.constraint(equalToConstant: size + 8),
-            hosting.view.heightAnchor.constraint(equalToConstant: size + 8),
-        ])
-        LauncherHostingRetainer.retain(hosting)
-        return hosting.view
+        LauncherContainerView(size: size)
     }
 }
 
-/// Keeps UIKit launcher hosting controllers alive as long as their view is.
-private enum LauncherHostingRetainer {
-    private static var key = 0
-    static func retain(_ controller: UIViewController) {
-        objc_setAssociatedObject(controller.view as Any, &key, controller, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+/// Owns its hosting controller. The controller owns only the hosted view (a subview here, which
+/// does not retain its superview), so there is no cycle and both go away with this view.
+final class LauncherContainerView: UIView {
+    private(set) var hosting: UIHostingController<SasanaLauncherButton>?
+
+    init(size: CGFloat) {
+        let hosting = UIHostingController(rootView: SasanaLauncherButton(size: size))
+        self.hosting = hosting
+        super.init(frame: CGRect(x: 0, y: 0, width: size + 8, height: size + 8))
+        backgroundColor = .clear
+        translatesAutoresizingMaskIntoConstraints = false
+        let hosted = hosting.view!
+        hosted.backgroundColor = .clear
+        hosted.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(hosted)
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: size + 8),
+            heightAnchor.constraint(equalToConstant: size + 8),
+            hosted.leadingAnchor.constraint(equalTo: leadingAnchor),
+            hosted.trailingAnchor.constraint(equalTo: trailingAnchor),
+            hosted.topAnchor.constraint(equalTo: topAnchor),
+            hosted.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
     }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
 
 extension UIColor {

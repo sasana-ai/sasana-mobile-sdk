@@ -32,7 +32,8 @@ public enum Sasana {
     /// Opens the chat full screen. Finds the top view controller unless one is passed.
     public static func present(from viewController: UIViewController? = nil) {
         guard let session = session else {
-            assertionFailure("Call Sasana.configure(agentId:) before Sasana.present().")
+            // Never crash the host: a bad agent id in configure() leaves no session.
+            emit(.error(code: SasanaErrorCode.notConfigured, message: "Call Sasana.configure(agentId:) with a valid agent id before Sasana.present()."))
             return
         }
         session.present(from: viewController)
@@ -50,7 +51,10 @@ public enum Sasana {
     }
 
     /// On logout: a new anonymous user and conversation, and the badge back to 0.
+    /// Works before `configure()` too: the ids stored for every agent are forgotten, so the next
+    /// user never sees the previous user's conversation.
     public static func reset() {
+        DefaultChatStore.wipeAll()
         session?.reset()
     }
 
@@ -174,12 +178,25 @@ final class ChatSession {
         guard chatController == nil else { return }
         guard let presenter = viewController ?? TopViewController.find() else { return }
 
+        // Ids read while the Keychain was locked are in-memory only; read them again now.
+        if core.reloadStoredIdsIfNeeded() { discardWebView() }
+
         let host = ensureWebView()
         let controller = ChatViewController(host: host)
         controller.didDismiss = { [weak self] in self?.core.setVisible(false) }
         chatController = controller
-        core.setVisible(true)
-        presenter.present(controller, animated: true)
+        presenter.present(controller, animated: true) { [weak self, weak controller] in
+            guard let self = self, let controller = controller, controller.presentingViewController != nil else { return }
+            self.core.setVisible(true)
+        }
+        // UIKit may refuse the presentation (presenter mid-dismissal or off-window). Then nothing
+        // is shown: forget the controller so the next present() can try again.
+        DispatchQueue.main.async { [weak self, weak controller] in
+            guard let self = self, let controller = controller else { return }
+            if controller.presentingViewController == nil && !controller.isBeingPresented {
+                if self.chatController === controller { self.chatController = nil }
+            }
+        }
     }
 
     func dismiss() {

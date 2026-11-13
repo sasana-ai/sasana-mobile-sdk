@@ -48,7 +48,9 @@ enum UUIDCheck {
 
 /// Persistent native state for one agent in one environment.
 protocol ChatStore: AnyObject {
-    func loadIds() -> StoredIds?
+    /// nil when nothing is stored. Throws when the store cannot be read right now (e.g. the
+    /// Keychain before first unlock): the caller must not treat that as "no ids".
+    func loadIds() throws -> StoredIds?
     func saveIds(_ ids: StoredIds)
     var unreadCount: Int { get set }
     var lastMessageId: String? { get set }
@@ -69,14 +71,21 @@ final class DefaultChatStore: ChatStore {
         self.defaults = defaults
     }
 
-    func loadIds() -> StoredIds? {
+    func loadIds() throws -> StoredIds? {
         var query = baseQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(StoredIds.self, from: data)
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess:
+            guard let data = result as? Data else { return nil }
+            return try? JSONDecoder().decode(StoredIds.self, from: data) // corrupt = replaced
+        case errSecItemNotFound:
+            return nil
+        default:
+            throw KeychainReadError(status: status) // e.g. errSecInteractionNotAllowed before first unlock
+        }
     }
 
     func saveIds(_ ids: StoredIds) {
@@ -114,15 +123,37 @@ final class DefaultChatStore: ChatStore {
             kSecAttrAccount as String: account,
         ]
     }
+
+    /// Logout without a configured session: forget the ids, badge and last message of every agent
+    /// and environment this app ever used.
+    static func wipeAll(defaults: UserDefaults = .standard) {
+        SecItemDelete([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+        ] as CFDictionary)
+        for key in defaults.dictionaryRepresentation().keys
+        where key.hasPrefix("ai.sasana.chat|") && (key.hasSuffix("|unread") || key.hasSuffix("|lastMessageId")) {
+            defaults.removeObject(forKey: key)
+        }
+    }
+}
+
+struct KeychainReadError: Error, Equatable {
+    let status: OSStatus
 }
 
 extension ChatStore {
     /// The stored ids if they are valid, otherwise fresh ones (saved). A tampered or corrupt entry
-    /// is replaced rather than injected.
-    func loadOrCreateIds() -> StoredIds {
-        if let ids = loadIds(), ids.isValid { return ids }
+    /// is replaced rather than injected. If the store cannot be read right now, the fresh ids are
+    /// in-memory only (`persisted` false) and nothing stored is overwritten.
+    func loadOrCreateIds() -> (ids: StoredIds, persisted: Bool) {
+        do {
+            if let ids = try loadIds(), ids.isValid { return (ids, true) }
+        } catch {
+            return (StoredIds.generate(), false)
+        }
         let ids = StoredIds.generate()
         saveIds(ids)
-        return ids
+        return (ids, true)
     }
 }

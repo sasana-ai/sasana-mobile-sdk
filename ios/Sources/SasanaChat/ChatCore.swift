@@ -13,12 +13,27 @@ final class ChatCore {
 
     let store: ChatStore
     private(set) var ids: StoredIds
+    /// False when the ids are in-memory only because the store could not be read (Keychain
+    /// locked). Nothing is saved then, so the real stored ids are never overwritten.
+    private(set) var idsPersisted: Bool
     private(set) var isReady = false
     private(set) var isVisible = false
 
     init(store: ChatStore) {
         self.store = store
-        self.ids = store.loadOrCreateIds()
+        (self.ids, self.idsPersisted) = store.loadOrCreateIds()
+    }
+
+    /// Retry reading the stored ids if the first read failed. True when the ids changed.
+    @discardableResult
+    func reloadStoredIdsIfNeeded() -> Bool {
+        guard !idsPersisted else { return false }
+        let (loaded, persisted) = store.loadOrCreateIds()
+        guard persisted else { return false }
+        idsPersisted = true
+        guard loaded != ids else { return false }
+        ids = loaded
+        return true
     }
 
     var unreadCount: Int { store.unreadCount }
@@ -61,7 +76,9 @@ final class ChatCore {
             let new = StoredIds(userId: userId, sessionId: sessionId)
             guard new != ids else { return }
             ids = new
-            store.saveIds(new)
+            // The old session's message ids are not in the new session's history.
+            store.lastMessageId = nil
+            if idsPersisted { store.saveIds(new) }
             idsChanged(new)
 
         case .message(let id, _, _):
@@ -106,9 +123,11 @@ final class ChatCore {
 
     /// The app came back to the foreground. Realtime dropped while it was away, so ask the page to
     /// count what it missed.
+    /// Without a last seen id the page would count the whole history as missed, so there is
+    /// nothing to ask until a `message` or `missed` has given one (as on `ready`).
     func appWillEnterForeground() {
-        guard isReady else { return }
-        send(.resume(lastSeenMessageId: store.lastMessageId))
+        guard isReady, let lastSeen = store.lastMessageId else { return }
+        send(.resume(lastSeenMessageId: lastSeen))
     }
 
     /// `Sasana.reset()`: a new user and session, a clear badge.
@@ -117,6 +136,7 @@ final class ChatCore {
         if isReady { send(.resetSession(sessionId: new.sessionId)) }
         store.clearAll()
         store.saveIds(new)
+        idsPersisted = true
         ids = new
         idsChanged(new)
         setUnread(0)

@@ -18,9 +18,33 @@ final class IdentityAndInitScriptTests: XCTestCase {
 
     func testInvalidStoredIdsAreReplacedNotInjected() {
         let store = InMemoryStore(ids: StoredIds(userId: "\"</script><script>x()</script>", sessionId: validSession))
-        let ids = store.loadOrCreateIds()
+        let (ids, persisted) = store.loadOrCreateIds()
         XCTAssertTrue(ids.isValid)
+        XCTAssertTrue(persisted)
         XCTAssertEqual(store.ids, ids)
+    }
+
+    /// Review (Low): a locked Keychain is not "no ids". Fresh ids stay in memory, nothing stored is overwritten.
+    func testLockedKeychainDoesNotReplaceStoredIds() {
+        let stored = StoredIds(userId: validUser, sessionId: validSession)
+        let store = InMemoryStore(ids: stored)
+        store.locked = true
+        let (ids, persisted) = store.loadOrCreateIds()
+        XCTAssertFalse(persisted)
+        XCTAssertNotEqual(ids, stored)
+        XCTAssertEqual(store.saves, 0)
+
+        let core = ChatCore(store: store)
+        XCTAssertFalse(core.idsPersisted)
+        core.handle(.ready(agentName: nil, color: nil))
+        core.handle(.session(userId: UUIDCheck.newV4(), sessionId: UUIDCheck.newV4()))
+        XCTAssertEqual(store.saves, 0, "a session change must not overwrite the real ids while locked")
+
+        store.locked = false
+        XCTAssertTrue(core.reloadStoredIdsIfNeeded())
+        XCTAssertEqual(core.ids, stored)
+        XCTAssertTrue(core.idsPersisted)
+        XCTAssertFalse(core.reloadStoredIdsIfNeeded())
     }
 
     /// Quotes or `</script>` in a stored id cannot break out of the injected script.
@@ -28,11 +52,11 @@ final class IdentityAndInitScriptTests: XCTestCase {
         let hostile = #"a"; window.pwned = 1; var x = "</script><script>window.pwned = 2</script> "#
         let sdkInit = SDKInit(userId: hostile, sessionId: validSession, locale: "id\"",
                               attachments: AttachmentFlags(photos: true, camera: false, files: true))
-        let script = sdkInit.script()
+        let script = sdkInit.script(studioOrigin: "https://studio.sasana.ai")
         XCTAssertFalse(script.contains("</script>"))
 
         let context = try XCTUnwrap(JSContext())
-        context.evaluateScript("var window = this;")
+        context.evaluateScript("var window = this; window.location = { origin: 'https://studio.sasana.ai' };")
         context.evaluateScript(script)
         XCTAssertNil(context.exception)
         XCTAssertTrue(context.evaluateScript("typeof window.pwned").toString() == "undefined")
@@ -42,6 +66,41 @@ final class IdentityAndInitScriptTests: XCTestCase {
         XCTAssertEqual(context.evaluateScript("window.__SASANA_SDK__.attachments.camera").toBool(), false)
         XCTAssertEqual(context.evaluateScript("Object.keys(window.__SASANA_SDK__).sort().join()").toString(),
                        "attachments,locale,protocol,sessionId,userId")
+    }
+
+    /// Review (Low): the script itself only sets the ids on the Studio origin.
+    func testInitScriptChecksTheOrigin() throws {
+        let sdkInit = SDKInit(userId: validUser, sessionId: validSession, locale: "en",
+                              attachments: AttachmentFlags(photos: true, camera: false, files: true))
+        for other in ["https://evil.example", "http://studio.sasana.ai", "null", "https://studio.sasana.ai.evil.example"] {
+            let context = try XCTUnwrap(JSContext())
+            context.evaluateScript("var window = this; window.location = { origin: '\(other)' };")
+            context.evaluateScript(sdkInit.script(studioOrigin: "https://studio.sasana.ai"))
+            XCTAssertNil(context.exception)
+            XCTAssertEqual(context.evaluateScript("typeof window.__SASANA_SDK__").toString(), "undefined", other)
+        }
+        // A quote in the origin cannot break out either.
+        let script = sdkInit.script(studioOrigin: "https://x'\"); alert(1); (\"")
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("var window = this; window.location = { origin: 'https://studio.sasana.ai' };")
+        context.evaluateScript(script)
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.evaluateScript("typeof window.__SASANA_SDK__").toString(), "undefined")
+    }
+
+    /// Review (Medium): logout before configure() must still forget the counters of every agent.
+    func testWipeAllClearsCountersOfEveryAgent() throws {
+        let suite = "test-wipe-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let a = DefaultChatStore(agentId: UUIDCheck.newV4(), environment: .dev, defaults: defaults)
+        let b = DefaultChatStore(agentId: UUIDCheck.newV4(), environment: .production, defaults: defaults)
+        a.unreadCount = 3; a.lastMessageId = "m1"; b.unreadCount = 1; b.lastMessageId = "m2"
+        defaults.set("keep", forKey: "host.app.key")
+        DefaultChatStore.wipeAll(defaults: defaults)
+        XCTAssertEqual(a.unreadCount, 0); XCTAssertNil(a.lastMessageId)
+        XCTAssertEqual(b.unreadCount, 0); XCTAssertNil(b.lastMessageId)
+        XCTAssertEqual(defaults.string(forKey: "host.app.key"), "keep", "host app keys untouched")
     }
 
     func testCameraFlagFollowsInfoPlistKey() {
@@ -69,7 +128,7 @@ final class IdentityAndInitScriptTests: XCTestCase {
         defer { store.clearAll() }
         let ids = StoredIds.generate()
         store.saveIds(ids)
-        guard store.loadIds() != nil else {
+        guard (try? store.loadIds()) != nil else {
             throw XCTSkip("Keychain is not available to this test runner (no host app entitlement).")
         }
 
@@ -78,9 +137,9 @@ final class IdentityAndInitScriptTests: XCTestCase {
                                                  modifiedSince: .distantPast) { wiped.fulfill() }
         wait(for: [wiped], timeout: 10)
 
-        XCTAssertEqual(store.loadIds(), ids)
-        XCTAssertEqual(DefaultChatStore(agentId: agent, environment: .dev).loadOrCreateIds(), ids)
-        XCTAssertNotEqual(DefaultChatStore(agentId: agent, environment: .production).loadIds(), ids,
+        XCTAssertEqual(try store.loadIds(), ids)
+        XCTAssertEqual(DefaultChatStore(agentId: agent, environment: .dev).loadOrCreateIds().ids, ids)
+        XCTAssertNotEqual(try DefaultChatStore(agentId: agent, environment: .production).loadIds(), ids,
                           "dev and production ids never mix")
     }
 }

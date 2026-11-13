@@ -5,11 +5,20 @@ final class InMemoryStore: ChatStore {
     var ids: StoredIds?
     var unreadCount = 0
     var lastMessageId: String?
+    /// Simulates a Keychain that cannot be read yet (before first unlock).
+    var locked = false
+    var saves = 0
 
     init(ids: StoredIds? = nil) { self.ids = ids }
 
-    func loadIds() -> StoredIds? { ids }
-    func saveIds(_ ids: StoredIds) { self.ids = ids }
+    func loadIds() throws -> StoredIds? {
+        if locked { throw KeychainReadError(status: errSecInteractionNotAllowed) }
+        return ids
+    }
+    func saveIds(_ ids: StoredIds) {
+        saves += 1
+        if !locked { self.ids = ids }
+    }
     func clearAll() { ids = nil; unreadCount = 0; lastMessageId = nil }
 }
 

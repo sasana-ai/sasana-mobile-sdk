@@ -74,7 +74,7 @@ final class WebViewHost: NSObject {
     private func installInitScript() {
         let ucc = webView.configuration.userContentController
         ucc.removeAllUserScripts()
-        ucc.addUserScript(WKUserScript(source: sdkInit.script(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: sdkInit.script(studioOrigin: studio.description), injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     /// The bridge only accepts the Studio origin's main frame.

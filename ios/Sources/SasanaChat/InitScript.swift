@@ -31,12 +31,17 @@ struct SDKInit: Encodable, Equatable {
 
     /// Built with `JSONEncoder`, never by string concatenation of values, so nothing stored can
     /// break out of the script. `JSONEncoder` also escapes `/`, so `</script>` cannot appear.
-    func script() -> String {
+    /// The assignment only runs when the document's origin is the Studio origin, so the ids stay
+    /// out of any other main-frame document even without the navigation lock.
+    func script(studioOrigin: String) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = (try? encoder.encode(self)) ?? Data("{}".utf8)
         let json = String(data: data, encoding: .utf8) ?? "{}"
-        return "window.__SASANA_SDK__ = \(json);"
+        let origin = (try? encoder.encode([studioOrigin]))
+            .flatMap { String(data: $0, encoding: .utf8) }
+            .map { String($0.dropFirst().dropLast()) } ?? "\"\""
+        return "if (window.location.origin === \(origin)) { window.__SASANA_SDK__ = \(json); }"
     }
 }
 
