@@ -99,13 +99,43 @@ final class ChatCoreTests: XCTestCase {
         XCTAssertTrue(r.unreadChanges.isEmpty)
     }
 
-    /// Review (Medium): with no last seen id the page would count the whole history as missed.
-    func testNoResumeWithoutALastSeenId() {
+    /// Review round 2 (Medium): `ready` always asks what was missed, so a first reply is never
+    /// lost. With no last seen id the reply only seeds one, so the badge is untouched.
+    func testReadyAlwaysAsksWhatWasMissedAndANilSeedNeverInflatesTheBadge() {
         let r = CoreRecorder()
+        r.core.setVisible(false) // dismissed before the page said ready: the risky case
         r.page("ready")
+        XCTAssertEqual(r.sent.first, .resume(lastSeenMessageId: nil))
+
+        r.page("missed", ["count": 42, "lastMessageId": "m9"])
+        XCTAssertEqual(r.core.unreadCount, 0, "a nil-seed resume counts the whole history; it is not missed")
+        XCTAssertEqual(r.core.store.lastMessageId, "m9", "but it does seed the newest id")
+        XCTAssertTrue(r.unreadChanges.isEmpty)
+    }
+
+    /// Review round 2 (Medium): the reply that the nil guard used to lose is counted again.
+    /// Fresh install, first message sent, chat closed and the app backgrounded before the reply.
+    func testReplyArrivingWhileHiddenIsStillCounted() {
+        let r = CoreRecorder()
+        r.page("ready") // visible, nothing in history yet
+        r.page("missed", ["count": 0, "lastMessageId": NSNull()])
+        XCTAssertNil(r.core.store.lastMessageId)
+
+        r.core.setVisible(false)
         r.sent.removeAll()
         r.core.appWillEnterForeground()
-        XCTAssertTrue(r.sent.isEmpty, "no resume with a nil lastSeenMessageId")
+        XCTAssertEqual(r.sent, [.resume(lastSeenMessageId: nil)], "still asks, even with nothing seen yet")
+
+        r.page("missed", ["count": 1, "lastMessageId": "m1"])
+        XCTAssertEqual(r.core.unreadCount, 0, "the first answer only seeds")
+        XCTAssertEqual(r.core.store.lastMessageId, "m1")
+
+        // Now a seeded id exists, so the next round counts for real.
+        r.sent.removeAll()
+        r.core.appWillEnterForeground()
+        XCTAssertEqual(r.sent, [.resume(lastSeenMessageId: "m1")])
+        r.page("missed", ["count": 2, "lastMessageId": "m3"])
+        XCTAssertEqual(r.core.unreadCount, 2)
     }
 
     /// Review (Medium): a new session's history has none of the old session's ids.
@@ -118,7 +148,7 @@ final class ChatCoreTests: XCTestCase {
         XCTAssertNil(r.core.store.lastMessageId)
         r.sent.removeAll()
         r.core.appWillEnterForeground()
-        XCTAssertTrue(r.sent.isEmpty, "no stale resume for the new session")
+        XCTAssertEqual(r.sent, [.resume(lastSeenMessageId: nil)], "asks again, but never with the old session's id")
     }
 
     func testNoResumeBeforeReady() {
@@ -140,7 +170,7 @@ final class ChatCoreTests: XCTestCase {
         r.core.setVisible(true)
         XCTAssertTrue(r.sent.isEmpty, "not before ready")
         r.page("ready")
-        XCTAssertEqual(r.sent, [.visibility(visible: true)])
+        XCTAssertEqual(r.sent, [.resume(lastSeenMessageId: nil), .visibility(visible: true)])
         r.core.setVisible(false)
         XCTAssertEqual(r.sent.last, .visibility(visible: false))
     }

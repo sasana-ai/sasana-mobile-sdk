@@ -37,6 +37,9 @@ public object SasanaErrorCode {
     /** `present()` was called before a successful `configure()`. Nothing is shown. */
     public const val NOT_CONFIGURED: String = "not_configured"
 
+    /** `configure` got a custom environment whose URL has no scheme or host. */
+    public const val INVALID_ENVIRONMENT: String = "invalid_environment"
+
     /** `configure` got an agent id that is not a uuid. */
     public const val INVALID_AGENT_ID: String = "invalid_agent_id"
 }

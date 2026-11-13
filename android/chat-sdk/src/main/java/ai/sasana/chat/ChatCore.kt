@@ -20,6 +20,13 @@ internal class ChatCore(val store: ChatStore) {
     var isVisible: Boolean = false
         private set
 
+    /**
+     * True while the outstanding `resume` carried no `lastSeenMessageId`. The page then counts the
+     * whole history, which is not "missed since last seen", so its `missed` only seeds
+     * `lastMessageId` and never touches the badge.
+     */
+    private var resumeSeedsOnly = false
+
     val unreadCount: Int get() = store.unreadCount
 
     // Page lifecycle
@@ -27,11 +34,13 @@ internal class ChatCore(val store: ChatStore) {
     /** A new document started loading in the main frame: `session` is refused until it says `ready`. */
     fun pageWillLoad() {
         isReady = false
+        resumeSeedsOnly = false
     }
 
     /** The WebView is gone (memory pressure, reset, renderer crash). */
     fun webViewDiscarded() {
         isReady = false
+        resumeSeedsOnly = false
     }
 
     fun receive(data: String?) {
@@ -45,7 +54,10 @@ internal class ChatCore(val store: ChatStore) {
                 isReady = true
                 emit(SasanaEvent.Ready(message.agentName, message.color))
                 // Relaunch or rebuilt WebView: same history check as a return to the foreground.
-                store.lastMessageId?.let { send(OutboundMessage.Resume(it)) }
+                // Relaunch or rebuilt WebView: same history check as a return to the foreground.
+                // This also seeds `lastMessageId` on a fresh install or after "New chat", so a
+                // reply that arrives while the app is in the background is still counted.
+                sendResume()
                 send(OutboundMessage.Visibility(isVisible))
             }
             is InboundMessage.Session -> {
@@ -69,7 +81,9 @@ internal class ChatCore(val store: ChatStore) {
             }
             is InboundMessage.Missed -> {
                 message.lastMessageId?.let { store.lastMessageId = it }
-                if (!isVisible && message.count > 0) setUnread(store.unreadCount + message.count)
+                val seedsOnly = resumeSeedsOnly
+                resumeSeedsOnly = false
+                if (!seedsOnly && !isVisible && message.count > 0) setUnread(store.unreadCount + message.count)
             }
             is InboundMessage.Handoff -> emit(SasanaEvent.Handoff(message.active))
             is InboundMessage.OpenUrl -> openThroughAllowList(UrlPolicy.route(message.url))
@@ -100,10 +114,14 @@ internal class ChatCore(val store: ChatStore) {
 
     /** The app came back to the foreground. Realtime dropped while it was away; ask the page what it missed. */
     fun appWillEnterForeground() {
-        // Without a last seen id the page would count the whole history as missed (as on ready).
-        val lastSeen = store.lastMessageId
-        if (!isReady || lastSeen == null) return
-        send(OutboundMessage.Resume(lastSeen))
+        if (!isReady) return
+        sendResume()
+    }
+
+    /** Asks the page what the app missed. With no last seen id the reply only seeds one. */
+    private fun sendResume() {
+        resumeSeedsOnly = store.lastMessageId == null
+        send(OutboundMessage.Resume(store.lastMessageId))
     }
 
     /** `Sasana.reset()`: a new user and session, a clear badge. */

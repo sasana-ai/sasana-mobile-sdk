@@ -20,6 +20,10 @@ public enum Sasana {
             emit(.error(code: SasanaErrorCode.invalidAgentId, message: "configure(agentId:) needs the agent's uuid."))
             return
         }
+        guard environment.originOrNil != nil else {
+            emit(.error(code: SasanaErrorCode.invalidEnvironment, message: "The custom Studio URL needs a scheme and a host, e.g. http://localhost:8787."))
+            return
+        }
         if let current = session, current.agentId == id, current.environment == environment {
             current.refreshConfig()
             return
@@ -108,6 +112,8 @@ final class ChatSession {
     private var locale: String?
     private var observers: [NSObjectProtocol] = []
     private var pendingPresent: UIViewController??
+    /// True while a config fetch is in flight, so a `present()` never starts a second one.
+    private var configRequestInFlight = false
     private(set) var config: AgentConfig?
 
     init(agentId: String, environment: SasanaEnvironment, locale: String?,
@@ -134,8 +140,11 @@ final class ChatSession {
     // MARK: Config
 
     func refreshConfig() {
+        guard !configRequestInFlight else { return } // a pending present is served by the request already running
+        configRequestInFlight = true
         configLoader.refresh { [weak self] fresh in
             guard let self = self else { return }
+            self.configRequestInFlight = false
             if let fresh = fresh {
                 let wasAllowed = self.config?.mobileSdkEnabled
                 self.config = fresh

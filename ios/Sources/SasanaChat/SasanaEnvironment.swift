@@ -22,7 +22,11 @@ public enum SasanaEnvironment: Equatable {
         }
     }
 
-    var origin: Origin { Origin(url: baseURL)! }
+    /// nil when a custom URL has no scheme or host.
+    var originOrNil: Origin? { Origin(url: baseURL) }
+
+    /// The Studio origin. Valid once `configure` accepted this environment.
+    var origin: Origin { originOrNil! }
 
     /// Storage key so ids from dev and production never mix.
     var storageKey: String {

@@ -19,6 +19,9 @@ import android.os.SystemClock
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.core.os.ConfigurationCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import java.lang.ref.WeakReference
 import java.util.Locale
 
@@ -58,6 +61,10 @@ public object Sasana {
         val id = agentId.trim().lowercase(Locale.ROOT)
         if (!UuidCheck.isUuid(id)) {
             emit(SasanaEvent.Error(SasanaErrorCode.INVALID_AGENT_ID, "configure() needs the agent's uuid."))
+            return
+        }
+        if (environment.originOrNull == null) {
+            emit(SasanaEvent.Error(SasanaErrorCode.INVALID_ENVIRONMENT, "The custom Studio URL needs a scheme and a host, e.g. http://10.0.2.2:8787."))
             return
         }
         val current = session
@@ -149,6 +156,9 @@ public class SasanaSubscription internal constructor(private var onCancel: (() -
 /** How long a requested chat activity blocks another present() before it is assumed lost. */
 private const val LAUNCH_GUARD_MS = 2_000L
 
+/** A `present()` that is waiting for the first agent config. */
+private class PendingPresent(val activity: WeakReference<Activity>?)
+
 /** One configured agent: config, native state, and the lazily created WebView. */
 internal class ChatSession(
     private val app: Application,
@@ -165,20 +175,28 @@ internal class ChatSession(
     private var host: WebViewHost? = null
     private var chatActivity: WeakReference<SasanaChatActivity>? = null
     private var topActivity: WeakReference<Activity>? = null
-    private var startedActivities = 0
-    private var pendingPresent: WeakReference<Activity>? = null
+
+    /**
+     * The real process foreground signal. Counting started activities would call this when the
+     * chat activity itself opens, which is not a return from the background. Adding the observer
+     * while the process is already started calls `onStart` once, which is a no-op before `ready`.
+     */
+    private val processObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            core.appWillEnterForeground()
+        }
+    }
+    /** A `present()` waiting for the first config. Holds the activity it was called with, if any. */
+    private var pendingPresent: PendingPresent? = null
     /** Set when the chat activity was requested and not yet created: a double tap must not start two. */
     private var launchRequestedAt = 0L
-    private var hasPendingPresent = false
+    /** True while a config fetch is in flight, so a `present()` never starts a second one. */
+    private var configRequestInFlight = false
 
     private val lifecycle = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(activity: Activity) { topActivity = WeakReference(activity) }
-        override fun onActivityStarted(activity: Activity) {
-            startedActivities++
-            // 0 → 1: the app came back to the foreground.
-            if (startedActivities == 1) core.appWillEnterForeground()
-        }
-        override fun onActivityStopped(activity: Activity) { startedActivities = (startedActivities - 1).coerceAtLeast(0) }
+        override fun onActivityStarted(activity: Activity) {}
+        override fun onActivityStopped(activity: Activity) {}
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
         override fun onActivityPaused(activity: Activity) {}
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
@@ -200,6 +218,7 @@ internal class ChatSession(
     init {
         app.registerActivityLifecycleCallbacks(lifecycle)
         app.registerComponentCallbacks(memory)
+        ProcessLifecycleOwner.get().lifecycle.addObserver(processObserver)
         wireCore()
         Sasana.notifyUnread(core.unreadCount)
     }
@@ -207,6 +226,7 @@ internal class ChatSession(
     fun tearDown() {
         app.unregisterActivityLifecycleCallbacks(lifecycle)
         app.unregisterComponentCallbacks(memory)
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(processObserver)
         chatActivity?.get()?.finish()
         discardWebView()
     }
@@ -214,7 +234,10 @@ internal class ChatSession(
     // Config
 
     fun refreshConfig() {
+        if (configRequestInFlight) return // a pending present is served by the request already running
+        configRequestInFlight = true
         configLoader.refresh { fresh ->
+            configRequestInFlight = false
             if (Sasana.session !== this) return@refresh
             if (fresh != null) {
                 val wasAllowed = config?.mobileSdkEnabled
@@ -224,9 +247,8 @@ internal class ChatSession(
                     Sasana.emit(SasanaEvent.Error(SasanaErrorCode.PLAN_NOT_ALLOWED, "This agent's plan does not include the mobile SDK."))
                 }
             }
-            if (hasPendingPresent) {
-                hasPendingPresent = false
-                val activity = pendingPresent?.get()
+            pendingPresent?.let { waiting ->
+                val activity = waiting.activity?.get()
                 pendingPresent = null
                 if (config == null) {
                     Sasana.emit(SasanaEvent.Error(SasanaErrorCode.CONFIG_UNAVAILABLE, "Could not load the agent configuration."))
@@ -242,8 +264,8 @@ internal class ChatSession(
     fun present(activity: Activity?) {
         val config = config
         if (config == null) {
-            hasPendingPresent = true // first launch, nothing cached yet
-            pendingPresent = activity?.let { WeakReference(it) }
+            // First launch, nothing cached yet. refreshConfig() reuses the request configure() started.
+            pendingPresent = PendingPresent(activity?.let { WeakReference(it) })
             refreshConfig()
             return
         }
@@ -303,6 +325,12 @@ internal class ChatSession(
         core.reset() // tells a live page, then makes new ids
         chatActivity?.get()?.finish()
         discardWebView() // rebuilt with the new user on the next present()
+        clearCameraCaptures()
+    }
+
+    /** Camera captures the SDK wrote, including any left by a killed process. */
+    private fun clearCameraCaptures() {
+        runCatching { java.io.File(app.cacheDir, "sasana-chat").listFiles()?.forEach { it.delete() } }
     }
 
     // WebView

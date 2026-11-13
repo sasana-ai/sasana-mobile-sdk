@@ -3,6 +3,7 @@ package ai.sasana.chat
 import android.content.SharedPreferences
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -49,6 +50,40 @@ class SasanaApiTest {
         assertEquals("cached agent config is kept", "{}", prefs.getString("prod|x|config", null))
     }
 
+    /** Review round 2 (Low): the agent colour is CSS hex, as on iOS and the web widget. */
+    @Test
+    fun launcherParsesCssHexColours() {
+        assertEquals(0xFF226ED8.toInt(), SasanaLauncherButton.parseColor("#226ED8"))
+        assertEquals(0xFF226ED8.toInt(), SasanaLauncherButton.parseColor("226ED8"))
+        assertEquals(0xFFFF0000.toInt(), SasanaLauncherButton.parseColor("#f00"), )
+        assertEquals("RRGGBBAA, not AARRGGBB", 0xCC226ED8.toInt(), SasanaLauncherButton.parseColor("#226ED8CC"))
+        assertNull(SasanaLauncherButton.parseColor("blue"))
+        assertNull(SasanaLauncherButton.parseColor("#12345"))
+        assertNull(SasanaLauncherButton.parseColor("#zzzzzz"))
+    }
+
+    /** Review round 2 (Low): a custom environment without a scheme or host must not crash configure(). */
+    @Test
+    fun invalidCustomEnvironmentIsRejectedNotThrown() {
+        assertNull(SasanaEnvironment.Custom("10.0.2.2:8787").originOrNull)
+        assertNull(SasanaEnvironment.Custom("not a url").originOrNull)
+        assertNull(SasanaEnvironment.Custom("").originOrNull)
+        assertEquals("http://10.0.2.2:8787", SasanaEnvironment.Custom("http://10.0.2.2:8787").originOrNull.toString())
+        assertNotNull(SasanaEnvironment.Production.originOrNull)
+
+        val events = mutableListOf<SasanaEvent>()
+        val sub = Sasana.onEvent { events += it }
+        try {
+            // No context is touched: configure() rejects the environment before it builds any store.
+            Sasana.configure(FakeContext(), UuidCheck.newV4(), SasanaEnvironment.Custom("10.0.2.2:8787"))
+        } finally {
+            sub.cancel()
+        }
+        assertEquals(1, events.size)
+        assertEquals(SasanaErrorCode.INVALID_ENVIRONMENT, (events[0] as SasanaEvent.Error).code)
+        assertNull("no session is created", Sasana.session)
+    }
+
     /** Review (Low): the launcher decodes its image down to about 56dp. */
     @Test
     fun launcherImageSampleSize() {
@@ -64,6 +99,11 @@ class SasanaApiTest {
         assertEquals(1024, SasanaLauncherButton.readCapped(small.inputStream())!!.size)
         assertNull(SasanaLauncherButton.readCapped(ByteArray(SasanaLauncherButton.MAX_IMAGE_BYTES + 1).inputStream()))
     }
+}
+
+/** Fails the test if `configure()` touches a context after rejecting its input. */
+internal class FakeContext : android.content.ContextWrapper(null) {
+    override fun getApplicationContext(): android.content.Context = throw AssertionError("configure() must reject before using the context")
 }
 
 /** Minimal in-memory SharedPreferences for JVM tests. */

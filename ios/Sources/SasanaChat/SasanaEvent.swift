@@ -24,6 +24,8 @@ public enum SasanaErrorCode {
     public static let configUnavailable = "config_unavailable"
     /// `present()` was called before a successful `configure()`. Nothing is shown.
     public static let notConfigured = "not_configured"
+    /// `configure` got a custom environment whose URL has no scheme or host.
+    public static let invalidEnvironment = "invalid_environment"
     /// `configure` got an agent id that is not a uuid.
     public static let invalidAgentId = "invalid_agent_id"
 }

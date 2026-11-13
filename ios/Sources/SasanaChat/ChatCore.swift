@@ -18,6 +18,10 @@ final class ChatCore {
     private(set) var idsPersisted: Bool
     private(set) var isReady = false
     private(set) var isVisible = false
+    /// True while the outstanding `resume` carried no `lastSeenMessageId`. The page then counts the
+    /// whole history, which is not "missed since last seen", so its `missed` only seeds
+    /// `lastMessageId` and never touches the badge.
+    private var resumeSeedsOnly = false
 
     init(store: ChatStore) {
         self.store = store
@@ -43,11 +47,13 @@ final class ChatCore {
     /// A new document started loading in the main frame: `session` is refused until it says `ready`.
     func pageWillLoad() {
         isReady = false
+        resumeSeedsOnly = false
     }
 
     /// The WebView is gone (memory pressure, reset).
     func webViewDiscarded() {
         isReady = false
+        resumeSeedsOnly = false
     }
 
     func receive(_ body: Any) {
@@ -60,10 +66,10 @@ final class ChatCore {
         case .ready(let name, let color):
             isReady = true
             emit(.ready(agentName: name, color: color))
-            // Relaunch or rebuilt WebView: same history check as a return to the foreground.
-            if store.lastMessageId != nil {
-                send(.resume(lastSeenMessageId: store.lastMessageId))
-            }
+            // Relaunch or rebuilt WebView: same history check as a return to the foreground. This
+            // also seeds `lastMessageId` on a fresh install or after "New chat", so a reply that
+            // arrives while the app is in the background is still counted on the next resume.
+            sendResume()
             send(.visibility(visible: isVisible))
 
         case .session(let userId, let sessionId):
@@ -87,7 +93,9 @@ final class ChatCore {
 
         case .missed(let count, let lastMessageId):
             if let id = lastMessageId { store.lastMessageId = id }
-            if !isVisible && count > 0 { setUnread(store.unreadCount + count) }
+            let seedsOnly = resumeSeedsOnly
+            resumeSeedsOnly = false
+            if !seedsOnly && !isVisible && count > 0 { setUnread(store.unreadCount + count) }
 
         case .handoff(let active):
             emit(.handoff(active: active))
@@ -123,11 +131,15 @@ final class ChatCore {
 
     /// The app came back to the foreground. Realtime dropped while it was away, so ask the page to
     /// count what it missed.
-    /// Without a last seen id the page would count the whole history as missed, so there is
-    /// nothing to ask until a `message` or `missed` has given one (as on `ready`).
     func appWillEnterForeground() {
-        guard isReady, let lastSeen = store.lastMessageId else { return }
-        send(.resume(lastSeenMessageId: lastSeen))
+        guard isReady else { return }
+        sendResume()
+    }
+
+    /// Asks the page what the app missed. With no last seen id the reply only seeds one.
+    private func sendResume() {
+        resumeSeedsOnly = store.lastMessageId == nil
+        send(.resume(lastSeenMessageId: store.lastMessageId))
     }
 
     /// `Sasana.reset()`: a new user and session, a clear badge.

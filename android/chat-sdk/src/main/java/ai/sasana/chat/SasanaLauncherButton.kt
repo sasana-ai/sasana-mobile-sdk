@@ -88,11 +88,21 @@ public class SasanaLauncherButton @JvmOverloads constructor(
         badge.visibility = if (unread > 0) View.VISIBLE else View.GONE
         badge.text = if (unread > 99) "99+" else unread.toString()
         contentDescription = if (unread > 0) "Chat, $unread unread" else "Chat"
-        config?.launcherImageUrl?.let(::loadImage)
+        // Clear the old picture when the agent drops its image, or configure() switches agents.
+        val imageUrl = config?.launcherImageUrl?.takeIf { it.startsWith("https://") }
+        if (imageUrl == null) {
+            if (loadedImageUrl != null) {
+                loadedImageUrl = null
+                icon.scaleType = ImageView.ScaleType.CENTER
+                icon.setImageResource(R.drawable.sasana_chat_ic_launcher)
+            }
+        } else {
+            loadImage(imageUrl)
+        }
     }
 
     private fun loadImage(url: String) {
-        if (url == loadedImageUrl || !url.startsWith("https://")) return
+        if (url == loadedImageUrl) return
         loadedImageUrl = url
         val target = dp(56)
         IMAGES.execute {
@@ -107,6 +117,7 @@ public class SasanaLauncherButton @JvmOverloads constructor(
                 null // never let a bad or huge image (OutOfMemoryError included) reach the host app
             }
             if (bitmap != null) main.post {
+                if (loadedImageUrl != url) return@post // the agent changed while this was loading
                 icon.scaleType = ImageView.ScaleType.CENTER_CROP
                 icon.setImageBitmap(bitmap)
             }
@@ -148,10 +159,22 @@ public class SasanaLauncherButton @JvmOverloads constructor(
             return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         }
 
-        fun parseColor(hex: String): Int? = try {
-            Color.parseColor(if (hex.startsWith("#")) hex else "#$hex")
-        } catch (e: IllegalArgumentException) {
-            null
+        /**
+         * CSS hex, as the web widget and iOS read it: `#RGB`, `#RRGGBB` or `#RRGGBBAA`.
+         * `Color.parseColor` would read 8 digits as `#AARRGGBB` and reject `#RGB`.
+         */
+        fun parseColor(hex: String): Int? {
+            var s = hex.trim().removePrefix("#")
+            if (s.length == 3) s = s.map { "$it$it" }.joinToString("")
+            if (s.length != 6 && s.length != 8) return null
+            val value = s.toLongOrNull(16) ?: return null
+            return if (s.length == 8) {
+                // RRGGBBAA to Android's AARRGGBB
+                val alpha = (value and 0xFF).toInt()
+                (alpha shl 24) or (value ushr 8).toInt()
+            } else {
+                (0xFF shl 24) or value.toInt()
+            }
         }
     }
 }

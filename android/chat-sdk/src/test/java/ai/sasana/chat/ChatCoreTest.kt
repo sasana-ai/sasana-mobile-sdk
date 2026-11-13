@@ -106,14 +106,45 @@ class ChatCoreTest {
         assertTrue(r.unreadChanges.isEmpty())
     }
 
-    /** Review (Medium): with no last seen id the page would count the whole history as missed. */
+    /**
+     * Review round 2 (Medium): `ready` always asks what was missed, so a first reply is never
+     * lost. With no last seen id the reply only seeds one, so the badge is untouched.
+     */
     @Test
-    fun noResumeWithoutALastSeenId() {
+    fun readyAlwaysAsksWhatWasMissedAndANullSeedNeverInflatesTheBadge() {
         val r = CoreRecorder()
+        r.core.setVisible(false) // dismissed before the page said ready: the risky case
         r.page("ready")
+        assertEquals(OutboundMessage.Resume(null), r.sent.first())
+
+        r.page("missed", json("count" to 42, "lastMessageId" to "m9"))
+        assertEquals("a null-seed resume counts the whole history; it is not missed", 0, r.core.unreadCount)
+        assertEquals("but it does seed the newest id", "m9", r.store.lastMessageId)
+        assertTrue(r.unreadChanges.isEmpty())
+    }
+
+    /** Review round 2 (Medium): the reply that the null guard used to lose is counted again. */
+    @Test
+    fun replyArrivingWhileHiddenIsStillCounted() {
+        val r = CoreRecorder()
+        r.page("ready") // visible, nothing in history yet
+        r.page("missed", json("count" to 0, "lastMessageId" to null))
+        assertNull(r.store.lastMessageId)
+
+        r.core.setVisible(false)
         r.sent.clear()
         r.core.appWillEnterForeground()
-        assertTrue("no resume with a null lastSeenMessageId", r.sent.isEmpty())
+        assertEquals(listOf<OutboundMessage>(OutboundMessage.Resume(null)), r.sent)
+
+        r.page("missed", json("count" to 1, "lastMessageId" to "m1"))
+        assertEquals("the first answer only seeds", 0, r.core.unreadCount)
+        assertEquals("m1", r.store.lastMessageId)
+
+        r.sent.clear()
+        r.core.appWillEnterForeground()
+        assertEquals(listOf<OutboundMessage>(OutboundMessage.Resume("m1")), r.sent)
+        r.page("missed", json("count" to 2, "lastMessageId" to "m3"))
+        assertEquals(2, r.core.unreadCount)
     }
 
     /** Review (Medium): a new session's history has none of the old session's ids. */
@@ -127,7 +158,8 @@ class ChatCoreTest {
         assertNull(r.store.lastMessageId)
         r.sent.clear()
         r.core.appWillEnterForeground()
-        assertTrue("no stale resume for the new session", r.sent.isEmpty())
+        assertEquals("asks again, but never with the old session's id",
+            listOf<OutboundMessage>(OutboundMessage.Resume(null)), r.sent)
     }
 
     @Test
@@ -151,7 +183,7 @@ class ChatCoreTest {
         r.core.setVisible(true)
         assertTrue("not before ready", r.sent.isEmpty())
         r.page("ready")
-        assertEquals(listOf<OutboundMessage>(OutboundMessage.Visibility(true)), r.sent)
+        assertEquals(listOf(OutboundMessage.Resume(null), OutboundMessage.Visibility(true)), r.sent)
         r.core.setVisible(false)
         assertEquals(OutboundMessage.Visibility(false), r.sent.last())
     }

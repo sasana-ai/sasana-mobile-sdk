@@ -54,6 +54,7 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.activity)
+    implementation(libs.androidx.lifecycle.process)
 
     testImplementation(libs.junit)
     // Real org.json for JVM unit tests (android.jar only has stubs).

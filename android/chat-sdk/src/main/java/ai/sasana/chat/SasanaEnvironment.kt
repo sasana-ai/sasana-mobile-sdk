@@ -13,13 +13,17 @@ public sealed class SasanaEnvironment {
      */
     public data class Custom(val baseUrl: String) : SasanaEnvironment()
 
-    /** The Studio origin. The WebView only ever loads this origin. */
-    internal val origin: Origin
+    /** The Studio origin, or null when a custom URL has no scheme or host. */
+    internal val originOrNull: Origin?
         get() = when (this) {
             Production -> Origin("https", "studio.sasana.ai", null)
             Dev -> Origin("https", "studio-dev.sasana.ai", null)
-            is Custom -> requireNotNull(Origin.parse(baseUrl)) { "Invalid custom Studio URL: $baseUrl" }
+            is Custom -> Origin.parse(baseUrl)
         }
+
+    /** The Studio origin. The WebView only ever loads this origin. Valid once [configure] accepted it. */
+    internal val origin: Origin
+        get() = requireNotNull(originOrNull) { "Invalid custom Studio URL" }
 
     /** Storage key so ids from dev and production never mix. */
     internal val storageKey: String

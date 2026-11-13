@@ -125,6 +125,9 @@ internal class SasanaChatActivity : ComponentActivity() {
     private fun deliver(result: Array<Uri>?) {
         pendingCallback?.onReceiveValue(result)
         pendingCallback = null
+        // The page has read the capture (or the picker was cancelled): the host's cache keeps no photo.
+        pendingCameraUri?.let { contentResolver.delete(it, null, null) }
+        pendingCameraUri = null
     }
 }
 
