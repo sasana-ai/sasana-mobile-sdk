@@ -35,6 +35,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <provider
+            android:name="ai.sasana.chat.SasanaInitProvider"
+            android:authorities="${applicationId}.sasana.chat.init"
+            android:exported="false" />
+
+        <provider
             android:name="ai.sasana.chat.SasanaFileProvider"
             android:authorities="${applicationId}.sasana.chat.files"
             android:exported="false"

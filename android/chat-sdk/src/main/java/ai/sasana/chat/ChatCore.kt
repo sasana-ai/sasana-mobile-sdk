@@ -58,6 +58,8 @@ internal class ChatCore(val store: ChatStore) {
                 val new = StoredIds(userId!!, sessionId!!)
                 if (new == ids) return
                 ids = new
+                // The old session's message ids are not in the new session's history.
+                store.lastMessageId = null
                 store.saveIds(new)
                 idsChanged(new)
             }
@@ -98,8 +100,10 @@ internal class ChatCore(val store: ChatStore) {
 
     /** The app came back to the foreground. Realtime dropped while it was away; ask the page what it missed. */
     fun appWillEnterForeground() {
-        if (!isReady) return
-        send(OutboundMessage.Resume(store.lastMessageId))
+        // Without a last seen id the page would count the whole history as missed (as on ready).
+        val lastSeen = store.lastMessageId
+        if (!isReady || lastSeen == null) return
+        send(OutboundMessage.Resume(lastSeen))
     }
 
     /** `Sasana.reset()`: a new user and session, a clear badge. */

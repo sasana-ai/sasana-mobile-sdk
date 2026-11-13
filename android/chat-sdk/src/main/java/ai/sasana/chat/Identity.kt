@@ -85,5 +85,13 @@ internal class PrefsChatStore(private val prefs: SharedPreferences, agentId: Str
 
     companion object {
         const val PREFS_NAME: String = "ai.sasana.chat"
+        private val PER_AGENT_SUFFIXES = listOf("|userId", "|sessionId", "|unread", "|lastMessageId")
+
+        /** Logout without a configured session: forget the ids, badge and last message of every agent and environment. */
+        fun wipeAll(prefs: SharedPreferences) {
+            val editor = prefs.edit()
+            prefs.all.keys.filter { key -> PER_AGENT_SUFFIXES.any { key.endsWith(it) } }.forEach { editor.remove(it) }
+            editor.apply()
+        }
     }
 }

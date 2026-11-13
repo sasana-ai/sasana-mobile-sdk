@@ -106,6 +106,30 @@ class ChatCoreTest {
         assertTrue(r.unreadChanges.isEmpty())
     }
 
+    /** Review (Medium): with no last seen id the page would count the whole history as missed. */
+    @Test
+    fun noResumeWithoutALastSeenId() {
+        val r = CoreRecorder()
+        r.page("ready")
+        r.sent.clear()
+        r.core.appWillEnterForeground()
+        assertTrue("no resume with a null lastSeenMessageId", r.sent.isEmpty())
+    }
+
+    /** Review (Medium): a new session's history has none of the old session's ids. */
+    @Test
+    fun sessionChangeClearsLastMessageId() {
+        val r = CoreRecorder(InMemoryStore(StoredIds(VALID_USER, VALID_SESSION)))
+        r.page("ready")
+        r.page("message", json("id" to "old-1", "role" to "agent", "followup" to false))
+        assertEquals("old-1", r.store.lastMessageId)
+        r.page("session", json("userId" to VALID_USER, "sessionId" to UuidCheck.newV4()))
+        assertNull(r.store.lastMessageId)
+        r.sent.clear()
+        r.core.appWillEnterForeground()
+        assertTrue("no stale resume for the new session", r.sent.isEmpty())
+    }
+
     @Test
     fun noResumeBeforeReady() {
         val r = CoreRecorder()

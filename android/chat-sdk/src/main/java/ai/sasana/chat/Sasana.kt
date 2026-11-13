@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ComponentCallbacks2
+import android.content.SharedPreferences
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.core.os.ConfigurationCompat
@@ -38,6 +40,14 @@ public object Sasana {
     internal val launcherListeners = LinkedHashMap<Any, () -> Unit>()
     private var explicitLocale: String? = null
 
+    /** Set by [SasanaInitProvider] at app start and by [configure], so [reset] works before configure. */
+    internal var appContext: Context? = null
+
+    /** The SDK's preferences, if any context is known. Replaced in tests. */
+    internal var prefsProvider: () -> SharedPreferences? = {
+        appContext?.getSharedPreferences(PrefsChatStore.PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
     /**
      * Sets the agent and environment. Fetches the agent's config (cached), so a launcher can draw
      * before the chat is opened. Nothing else happens until [present].
@@ -57,6 +67,7 @@ public object Sasana {
         }
         current?.tearDown()
         val app = context.applicationContext as Application
+        appContext = app
         session = ChatSession(app, id, environment, explicitLocale).also { it.refreshConfig() }
     }
 
@@ -64,7 +75,12 @@ public object Sasana {
     @JvmStatic
     @JvmOverloads
     public fun present(activity: Activity? = null) {
-        val s = session ?: error("Call Sasana.configure() before Sasana.present().")
+        val s = session
+        if (s == null) {
+            // Never crash the host: a bad agent id in configure() leaves no session.
+            emit(SasanaEvent.Error(SasanaErrorCode.NOT_CONFIGURED, "Call Sasana.configure() with a valid agent id before Sasana.present()."))
+            return
+        }
         s.present(activity)
     }
 
@@ -84,6 +100,8 @@ public object Sasana {
     /** On logout: a new anonymous user and conversation, and the badge back to 0. */
     @JvmStatic
     public fun reset() {
+        // Works before configure() too, so the next user never sees the previous user's conversation.
+        prefsProvider()?.let { PrefsChatStore.wipeAll(it) }
         session?.reset()
     }
 
@@ -128,6 +146,9 @@ public class SasanaSubscription internal constructor(private var onCancel: (() -
     }
 }
 
+/** How long a requested chat activity blocks another present() before it is assumed lost. */
+private const val LAUNCH_GUARD_MS = 2_000L
+
 /** One configured agent: config, native state, and the lazily created WebView. */
 internal class ChatSession(
     private val app: Application,
@@ -146,6 +167,8 @@ internal class ChatSession(
     private var topActivity: WeakReference<Activity>? = null
     private var startedActivities = 0
     private var pendingPresent: WeakReference<Activity>? = null
+    /** Set when the chat activity was requested and not yet created: a double tap must not start two. */
+    private var launchRequestedAt = 0L
     private var hasPendingPresent = false
 
     private val lifecycle = object : Application.ActivityLifecycleCallbacks {
@@ -230,12 +253,14 @@ internal class ChatSession(
             return
         }
         if (chatActivity?.get() != null) return
+        if (SystemClock.uptimeMillis() - launchRequestedAt < LAUNCH_GUARD_MS) return
         if (ensureWebView() == null) {
             Sasana.emit(SasanaEvent.Error(SasanaErrorCode.WEBVIEW_UNSUPPORTED, "Update Android System WebView to use the chat."))
             return
         }
         val from = activity ?: topActivity?.get()
-        val intent = Intent(app, SasanaChatActivity::class.java)
+        val intent = Intent(app, SasanaChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        launchRequestedAt = SystemClock.uptimeMillis()
         if (from != null) from.startActivity(intent) else app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
@@ -245,6 +270,9 @@ internal class ChatSession(
 
     /** Called by the activity in onCreate. */
     fun attach(activity: SasanaChatActivity): WebViewHost? {
+        launchRequestedAt = 0L
+        // Another chat activity already holds the WebView: this one is a duplicate and finishes.
+        chatActivity?.get()?.let { if (it !== activity && !it.isFinishing) return null }
         val host = ensureWebView() ?: return null
         chatActivity = WeakReference(activity)
         host.contextWrapper.baseContext = activity

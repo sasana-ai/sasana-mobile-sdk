@@ -94,15 +94,17 @@ public class SasanaLauncherButton @JvmOverloads constructor(
     private fun loadImage(url: String) {
         if (url == loadedImageUrl || !url.startsWith("https://")) return
         loadedImageUrl = url
+        val target = dp(56)
         IMAGES.execute {
             val bitmap = try {
-                (URL(url).openConnection() as HttpURLConnection).run {
+                val bytes = (URL(url).openConnection() as HttpURLConnection).run {
                     connectTimeout = 10_000
                     readTimeout = 10_000
-                    try { inputStream.use(BitmapFactory::decodeStream) } finally { disconnect() }
+                    try { inputStream.use { readCapped(it) } } finally { disconnect() }
                 }
-            } catch (e: Exception) {
-                null
+                bytes?.let { decodeSampled(it, target) }
+            } catch (e: Throwable) {
+                null // never let a bad or huge image (OutOfMemoryError included) reach the host app
             }
             if (bitmap != null) main.post {
                 icon.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -113,9 +115,38 @@ public class SasanaLauncherButton @JvmOverloads constructor(
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private companion object {
+    internal companion object {
         const val DEFAULT_COLOR: Int = 0xFF226ED8.toInt()
         val IMAGES = Executors.newSingleThreadExecutor { r -> Thread(r, "sasana-chat-launcher").apply { isDaemon = true } }
+
+        const val MAX_IMAGE_BYTES: Int = 5 * 1024 * 1024
+
+        /** Reads at most [MAX_IMAGE_BYTES]; null if the image is larger. */
+        fun readCapped(input: java.io.InputStream): ByteArray? {
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) return out.toByteArray()
+                if (out.size() + n > MAX_IMAGE_BYTES) return null
+                out.write(buf, 0, n)
+            }
+        }
+
+        /** Largest power-of-two sample size that keeps both sides at least [target] pixels. */
+        fun sampleSize(width: Int, height: Int, target: Int): Int {
+            var sample = 1
+            while (width / (sample * 2) >= target && height / (sample * 2) >= target) sample *= 2
+            return sample
+        }
+
+        fun decodeSampled(bytes: ByteArray, target: Int): android.graphics.Bitmap? {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, target) }
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        }
 
         fun parseColor(hex: String): Int? = try {
             Color.parseColor(if (hex.startsWith("#")) hex else "#$hex")

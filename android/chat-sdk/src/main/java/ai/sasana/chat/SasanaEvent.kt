@@ -34,6 +34,9 @@ public object SasanaErrorCode {
     /** The agent configuration could not be loaded and nothing is cached. */
     public const val CONFIG_UNAVAILABLE: String = "config_unavailable"
 
+    /** `present()` was called before a successful `configure()`. Nothing is shown. */
+    public const val NOT_CONFIGURED: String = "not_configured"
+
     /** `configure` got an agent id that is not a uuid. */
     public const val INVALID_AGENT_ID: String = "invalid_agent_id"
 }
