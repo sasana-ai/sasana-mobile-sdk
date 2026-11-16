@@ -1,0 +1,77 @@
+import SasanaChat
+import SwiftUI
+
+/// Example host app. Points at the dev environment by default.
+///
+/// Override with scheme environment variables:
+/// - `SASANA_AGENT_ID`: another agent
+/// - `SASANA_STUDIO_URL`: a custom Studio origin, e.g. `http://localhost:8787` for `fixtures/server.py`
+enum ExampleConfig {
+    static let agentId = ProcessInfo.processInfo.environment["SASANA_AGENT_ID"] ?? "bd814f9d-3f35-4908-ae33-f47dcffa1659"
+
+    static var environment: SasanaEnvironment {
+        if let raw = ProcessInfo.processInfo.environment["SASANA_STUDIO_URL"], let url = URL(string: raw) {
+            return .custom(url)
+        }
+        return .dev
+    }
+}
+
+@main
+struct ExampleApp: App {
+    init() {
+        Sasana.configure(agentId: ExampleConfig.agentId, environment: ExampleConfig.environment)
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+        }
+    }
+}
+
+struct ContentView: View {
+    @State private var unread = 0
+    @State private var log: [String] = []
+    @State private var subscriptions: [SasanaSubscription] = []
+
+    var body: some View {
+        NavigationView {
+            List {
+                Section("Chat") {
+                    Button("Open chat") { Sasana.present() }
+                    HStack {
+                        Text("Unread")
+                        Spacer()
+                        Text("\(unread)").monospacedDigit()
+                    }
+                }
+                Section("Locale") {
+                    Button("English") { Sasana.setLocale("en") }
+                    Button("Bahasa Indonesia") { Sasana.setLocale("id") }
+                    Button("Device language") { Sasana.setLocale(nil) }
+                }
+                Section("Account") {
+                    Button("Log out (reset)", role: .destructive) { Sasana.reset() }
+                }
+                Section("Events") {
+                    ForEach(Array(log.enumerated().reversed()), id: \.offset) { _, line in
+                        Text(line).font(.footnote.monospaced())
+                    }
+                }
+            }
+            .navigationTitle("Sasana SDK example")
+            .overlay(alignment: .bottomTrailing) {
+                SasanaLauncherButton().padding(24)
+            }
+        }
+        .navigationViewStyle(.stack)
+        .onAppear {
+            guard subscriptions.isEmpty else { return }
+            subscriptions = [
+                Sasana.onUnreadCountChange { unread = $0 },
+                Sasana.onEvent { log.append(String(describing: $0)) },
+            ]
+        }
+    }
+}
