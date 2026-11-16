@@ -13,8 +13,9 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
-        // Dev environment by default. Override: ./gradlew :example:installDebug -PsasanaAgentId=… -PsasanaStudioUrl=http://10.0.2.2:8787
-        buildConfigField("String", "AGENT_ID", "\"${findProperty("sasanaAgentId") ?: "bd814f9d-3f35-4908-ae33-f47dcffa1659"}\"")
+        // Production by default. Set your agent: ./gradlew :example:installDebug -PsasanaAgentId=<your agent id>
+        // Another Studio: -PsasanaStudioUrl=https://studio-dev.sasana.ai, or http://10.0.2.2:8787 for fixtures/server.py
+        buildConfigField("String", "AGENT_ID", "\"${findProperty("sasanaAgentId") ?: "YOUR_AGENT_ID"}\"")
         buildConfigField("String", "STUDIO_URL", "\"${findProperty("sasanaStudioUrl") ?: ""}\"")
     }
 
