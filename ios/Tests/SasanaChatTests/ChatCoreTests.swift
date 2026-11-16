@@ -108,14 +108,16 @@ final class ChatCoreTests: XCTestCase {
         XCTAssertEqual(r.sent.first, .resume(lastSeenMessageId: nil))
 
         r.page("missed", ["count": 42, "lastMessageId": "m9"])
-        XCTAssertEqual(r.core.unreadCount, 0, "a nil-seed resume counts the whole history; it is not missed")
+        XCTAssertEqual(r.core.unreadCount, 0, "the resume from ready can meet a history this install never saw")
         XCTAssertEqual(r.core.store.lastMessageId, "m9", "but it does seed the newest id")
         XCTAssertTrue(r.unreadChanges.isEmpty)
     }
 
-    /// Review round 2 (Medium): the reply that the nil guard used to lose is counted again.
-    /// Fresh install, first message sent, chat closed and the app backgrounded before the reply.
-    func testReplyArrivingWhileHiddenIsStillCounted() {
+    /// Review round 3 (Medium): a foreground resume counts even with no last seen id. The session
+    /// had no history when it was last looked at, so everything the page counts really was missed.
+    /// Repro: "New chat" (which clears the id), first message sent, chat closed, app backgrounded
+    /// before the reply.
+    func testFirstReplyArrivingWhileHiddenIsCountedEvenWithNothingSeenYet() {
         let r = CoreRecorder()
         r.page("ready") // visible, nothing in history yet
         r.page("missed", ["count": 0, "lastMessageId": NSNull()])
@@ -127,15 +129,14 @@ final class ChatCoreTests: XCTestCase {
         XCTAssertEqual(r.sent, [.resume(lastSeenMessageId: nil)], "still asks, even with nothing seen yet")
 
         r.page("missed", ["count": 1, "lastMessageId": "m1"])
-        XCTAssertEqual(r.core.unreadCount, 0, "the first answer only seeds")
+        XCTAssertEqual(r.core.unreadCount, 1, "the first reply counts; only the resume from ready seeds")
         XCTAssertEqual(r.core.store.lastMessageId, "m1")
 
-        // Now a seeded id exists, so the next round counts for real.
         r.sent.removeAll()
         r.core.appWillEnterForeground()
         XCTAssertEqual(r.sent, [.resume(lastSeenMessageId: "m1")])
         r.page("missed", ["count": 2, "lastMessageId": "m3"])
-        XCTAssertEqual(r.core.unreadCount, 2)
+        XCTAssertEqual(r.core.unreadCount, 3)
     }
 
     /// Review (Medium): a new session's history has none of the old session's ids.

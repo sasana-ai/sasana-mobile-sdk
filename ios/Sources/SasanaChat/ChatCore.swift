@@ -18,9 +18,12 @@ final class ChatCore {
     private(set) var idsPersisted: Bool
     private(set) var isReady = false
     private(set) var isVisible = false
-    /// True while the outstanding `resume` carried no `lastSeenMessageId`. The page then counts the
-    /// whole history, which is not "missed since last seen", so its `missed` only seeds
-    /// `lastMessageId` and never touches the badge.
+    /// True while the outstanding `resume` is the one sent from `ready` without a
+    /// `lastSeenMessageId`. Only that one can meet a history this install has never seen (a
+    /// reinstall keeps the Keychain ids but loses the counters), so the page's count is not
+    /// "missed since last seen" and its `missed` only seeds `lastMessageId`.
+    /// A foreground `resume` without an id means the session had no history when it was last
+    /// looked at, so everything the page counts really was missed and the badge takes it.
     private var resumeSeedsOnly = false
 
     init(store: ChatStore) {
@@ -69,7 +72,7 @@ final class ChatCore {
             // Relaunch or rebuilt WebView: same history check as a return to the foreground. This
             // also seeds `lastMessageId` on a fresh install or after "New chat", so a reply that
             // arrives while the app is in the background is still counted on the next resume.
-            sendResume()
+            sendResume(seedsOnly: store.lastMessageId == nil)
             send(.visibility(visible: isVisible))
 
         case .session(let userId, let sessionId):
@@ -133,12 +136,12 @@ final class ChatCore {
     /// count what it missed.
     func appWillEnterForeground() {
         guard isReady else { return }
-        sendResume()
+        sendResume(seedsOnly: false)
     }
 
-    /// Asks the page what the app missed. With no last seen id the reply only seeds one.
-    private func sendResume() {
-        resumeSeedsOnly = store.lastMessageId == nil
+    /// Asks the page what the app missed.
+    private func sendResume(seedsOnly: Bool) {
+        resumeSeedsOnly = seedsOnly
         send(.resume(lastSeenMessageId: store.lastMessageId))
     }
 

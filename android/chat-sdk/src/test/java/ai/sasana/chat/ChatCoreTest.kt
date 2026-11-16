@@ -118,14 +118,17 @@ class ChatCoreTest {
         assertEquals(OutboundMessage.Resume(null), r.sent.first())
 
         r.page("missed", json("count" to 42, "lastMessageId" to "m9"))
-        assertEquals("a null-seed resume counts the whole history; it is not missed", 0, r.core.unreadCount)
+        assertEquals("the resume from ready can meet a history this install never saw", 0, r.core.unreadCount)
         assertEquals("but it does seed the newest id", "m9", r.store.lastMessageId)
         assertTrue(r.unreadChanges.isEmpty())
     }
 
-    /** Review round 2 (Medium): the reply that the null guard used to lose is counted again. */
+    /**
+     * Review round 3 (Medium): a foreground resume counts even with no last seen id. The session
+     * had no history when it was last looked at, so everything the page counts really was missed.
+     */
     @Test
-    fun replyArrivingWhileHiddenIsStillCounted() {
+    fun firstReplyArrivingWhileHiddenIsCountedEvenWithNothingSeenYet() {
         val r = CoreRecorder()
         r.page("ready") // visible, nothing in history yet
         r.page("missed", json("count" to 0, "lastMessageId" to null))
@@ -137,14 +140,14 @@ class ChatCoreTest {
         assertEquals(listOf<OutboundMessage>(OutboundMessage.Resume(null)), r.sent)
 
         r.page("missed", json("count" to 1, "lastMessageId" to "m1"))
-        assertEquals("the first answer only seeds", 0, r.core.unreadCount)
+        assertEquals("the first reply counts; only the resume from ready seeds", 1, r.core.unreadCount)
         assertEquals("m1", r.store.lastMessageId)
 
         r.sent.clear()
         r.core.appWillEnterForeground()
         assertEquals(listOf<OutboundMessage>(OutboundMessage.Resume("m1")), r.sent)
         r.page("missed", json("count" to 2, "lastMessageId" to "m3"))
-        assertEquals(2, r.core.unreadCount)
+        assertEquals(3, r.core.unreadCount)
     }
 
     /** Review (Medium): a new session's history has none of the old session's ids. */

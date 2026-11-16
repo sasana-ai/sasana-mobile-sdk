@@ -106,6 +106,9 @@ internal class SasanaChatActivity : ComponentActivity() {
                 }
                 ChooserOption.Camera -> {
                     val dir = File(cacheDir, "sasana-chat").apply { mkdirs() }
+                    // The previous capture has been sent or abandoned by now; the page reads a
+                    // capture when it uploads it, so it is never deleted while still pickable.
+                    runCatching { dir.listFiles()?.forEach { it.delete() } }
                     val file = File.createTempFile("photo-", ".jpg", dir)
                     val uri = FileProvider.getUriForFile(this, "$packageName.sasana.chat.files", file)
                     pendingCameraUri = uri
@@ -125,8 +128,8 @@ internal class SasanaChatActivity : ComponentActivity() {
     private fun deliver(result: Array<Uri>?) {
         pendingCallback?.onReceiveValue(result)
         pendingCallback = null
-        // The page has read the capture (or the picker was cancelled): the host's cache keeps no photo.
-        pendingCameraUri?.let { contentResolver.delete(it, null, null) }
+        // The capture is not deleted here: the page reads the file when the user sends the
+        // message, not when it is picked. Old captures go at the next capture and on reset().
         pendingCameraUri = null
     }
 }

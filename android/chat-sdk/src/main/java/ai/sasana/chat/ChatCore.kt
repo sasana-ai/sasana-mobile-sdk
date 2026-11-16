@@ -21,9 +21,12 @@ internal class ChatCore(val store: ChatStore) {
         private set
 
     /**
-     * True while the outstanding `resume` carried no `lastSeenMessageId`. The page then counts the
-     * whole history, which is not "missed since last seen", so its `missed` only seeds
-     * `lastMessageId` and never touches the badge.
+     * True while the outstanding `resume` is the one sent from `ready` without a
+     * `lastSeenMessageId`. Only that one can meet a history this install has never seen (a
+     * reinstall keeps the stored ids but loses the counters), so the page's count is not
+     * "missed since last seen" and its `missed` only seeds `lastMessageId`.
+     * A foreground `resume` without an id means the session had no history when it was last
+     * looked at, so everything the page counts really was missed and the badge takes it.
      */
     private var resumeSeedsOnly = false
 
@@ -57,7 +60,7 @@ internal class ChatCore(val store: ChatStore) {
                 // Relaunch or rebuilt WebView: same history check as a return to the foreground.
                 // This also seeds `lastMessageId` on a fresh install or after "New chat", so a
                 // reply that arrives while the app is in the background is still counted.
-                sendResume()
+                sendResume(seedsOnly = store.lastMessageId == null)
                 send(OutboundMessage.Visibility(isVisible))
             }
             is InboundMessage.Session -> {
@@ -115,12 +118,12 @@ internal class ChatCore(val store: ChatStore) {
     /** The app came back to the foreground. Realtime dropped while it was away; ask the page what it missed. */
     fun appWillEnterForeground() {
         if (!isReady) return
-        sendResume()
+        sendResume(seedsOnly = false)
     }
 
-    /** Asks the page what the app missed. With no last seen id the reply only seeds one. */
-    private fun sendResume() {
-        resumeSeedsOnly = store.lastMessageId == null
+    /** Asks the page what the app missed. */
+    private fun sendResume(seedsOnly: Boolean) {
+        resumeSeedsOnly = seedsOnly
         send(OutboundMessage.Resume(store.lastMessageId))
     }
 
