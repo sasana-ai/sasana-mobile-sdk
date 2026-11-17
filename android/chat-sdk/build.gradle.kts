@@ -73,10 +73,12 @@ publishing {
                 description.set("Sasana AI chat for Android apps.")
                 url.set("https://github.com/sasana-ai/sasana-mobile-sdk")
                 licenses {
-                    // TODO(confirm): licence not chosen yet; Maven Central requires one before the first release.
+                    // The repo's LICENSE at this release's tag, so the published POM never points at a
+                    // later version of the license.
                     license {
-                        name.set("Proprietary")
-                        url.set("https://sasana.ai")
+                        name.set("Sasana Chat SDK License")
+                        url.set("https://github.com/sasana-ai/sasana-mobile-sdk/blob/v$sdkVersion/LICENSE")
+                        distribution.set("repo")
                     }
                 }
                 developers {
