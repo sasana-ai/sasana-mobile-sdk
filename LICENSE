@@ -1,0 +1,38 @@
+Sasana Chat SDK License
+
+Copyright (c) 2026 Sasana. All rights reserved.
+
+This license covers the Sasana Chat SDK for iOS and Android and the other files in this
+repository (the "SDK").
+
+1. Grant. Sasana grants you a free, non-exclusive, worldwide, non-transferable license to
+   use, copy and integrate the SDK into your own applications, and to distribute it as part
+   of those applications in compiled or source form, solely to connect those applications
+   to the Sasana service under an active Sasana account.
+
+2. Restrictions. You may not:
+   a. use the SDK, or any part or modified version of it, to connect to any service other
+      than the Sasana service;
+   b. sell, sublicense or distribute the SDK on its own, other than as part of your
+      application;
+   c. remove or alter this license or any copyright notice in the SDK.
+
+   You may modify the SDK for use in your own applications, subject to these restrictions.
+
+3. Sasana service. Your use of the Sasana service through the SDK is governed by your
+   agreement with Sasana. This license grants no right to use the Sasana service.
+
+4. Ownership. Sasana and its licensors keep all rights, title and interest in the SDK. No
+   rights are granted except those expressly stated in this license.
+
+5. Termination. This license ends automatically if you breach it or if you no longer have
+   an active Sasana account. On termination you must stop distributing new copies of
+   applications that contain the SDK.
+
+6. No warranty. THE SDK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE
+   AND NON-INFRINGEMENT.
+
+7. Limitation of liability. TO THE EXTENT PERMITTED BY LAW, SASANA SHALL NOT BE LIABLE FOR
+   ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM OR IN CONNECTION WITH THE SDK OR ITS
+   USE.

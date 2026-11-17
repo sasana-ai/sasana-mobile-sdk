@@ -37,7 +37,7 @@ jobs:
           xcodebuild test -scheme SasanaChat \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath .build/xcode | xcbeautify || exit ${PIPESTATUS[0]}
-      - name: Example app (dev environment) and its hosted tests (Keychain)
+      - name: Example app and its hosted tests (Keychain)
         run: |
           xcodebuild test -project ios/Example/SasanaChatExample.xcodeproj -scheme SasanaChatExample \
             -destination "id=${{ steps.sim.outputs.udid }}" \
@@ -57,5 +57,5 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: SDK unit tests, lint, release build, example app (dev environment)
+      - name: SDK unit tests, lint, release build, example app
         run: ./gradlew --no-daemon :chat-sdk:testReleaseUnitTest :chat-sdk:lintRelease :chat-sdk:assembleRelease :example:assembleDebug :example:assembleRelease

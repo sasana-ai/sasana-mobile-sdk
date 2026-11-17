@@ -1,19 +1,19 @@
 import SasanaChat
 import SwiftUI
 
-/// Example host app. Points at the dev environment by default.
+/// Example host app. Points at production (studio.sasana.ai) by default.
 ///
-/// Override with scheme environment variables:
-/// - `SASANA_AGENT_ID`: another agent
+/// Set your agent with scheme environment variables (Edit Scheme → Run → Environment Variables):
+/// - `SASANA_AGENT_ID`: your agent id, from Studio → My AI Agent
 /// - `SASANA_STUDIO_URL`: a custom Studio origin, e.g. `http://localhost:8787` for `fixtures/server.py`
 enum ExampleConfig {
-    static let agentId = ProcessInfo.processInfo.environment["SASANA_AGENT_ID"] ?? "bd814f9d-3f35-4908-ae33-f47dcffa1659"
+    static let agentId = ProcessInfo.processInfo.environment["SASANA_AGENT_ID"] ?? "YOUR_AGENT_ID"
 
     static var environment: SasanaEnvironment {
         if let raw = ProcessInfo.processInfo.environment["SASANA_STUDIO_URL"], let url = URL(string: raw) {
             return .custom(url)
         }
-        return .dev
+        return .production
     }
 }
 

@@ -4,9 +4,9 @@ import XCTest
 
 final class AgentConfigTests: XCTestCase {
     func testDecodesCoreEnvelope() throws {
-        let json = ##"{"data":{"id":"bd814f9d-3f35-4908-ae33-f47dcffa1659","name":"SuperTropper","greetingMessage":null,"isEnabled":true,"imageUrl":null,"widgetAppearance":{"color":"#226ED8","image":"https://x/y.png"},"mobileSdkEnabled":true},"message":"Success","statusCode":200}"##
+        let json = ##"{"data":{"id":"00000000-0000-4000-8000-000000000001","name":"Example Agent","greetingMessage":null,"isEnabled":true,"imageUrl":null,"widgetAppearance":{"color":"#226ED8","image":"https://x/y.png"},"mobileSdkEnabled":true},"message":"Success","statusCode":200}"##
         let c = try XCTUnwrap(AgentConfig.decode(envelope: Data(json.utf8)))
-        XCTAssertEqual(c.name, "SuperTropper")
+        XCTAssertEqual(c.name, "Example Agent")
         XCTAssertEqual(c.color, "#226ED8")
         XCTAssertTrue(c.canShowChat)
         XCTAssertEqual(c.launcherImageURL, URL(string: "https://x/y.png"))

@@ -10,9 +10,9 @@ class ConfigAndChooserTest {
     @Test
     fun decodesCoreEnvelope() {
         val c = AgentConfig.decodeEnvelope(
-            """{"data":{"id":"bd814f9d-3f35-4908-ae33-f47dcffa1659","name":"SuperTropper","greetingMessage":null,"isEnabled":true,"imageUrl":null,"widgetAppearance":{"color":"#226ED8","image":"https://x/y.png"},"mobileSdkEnabled":true},"message":"Success","statusCode":200}""",
+            """{"data":{"id":"00000000-0000-4000-8000-000000000001","name":"Example Agent","greetingMessage":null,"isEnabled":true,"imageUrl":null,"widgetAppearance":{"color":"#226ED8","image":"https://x/y.png"},"mobileSdkEnabled":true},"message":"Success","statusCode":200}""",
         )!!
-        assertEquals("SuperTropper", c.name)
+        assertEquals("Example Agent", c.name)
         assertEquals("#226ED8", c.color)
         assertTrue(c.canShowChat)
         assertEquals("https://x/y.png", c.launcherImageUrl)

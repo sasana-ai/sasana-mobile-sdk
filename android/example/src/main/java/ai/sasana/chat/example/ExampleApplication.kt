@@ -9,7 +9,7 @@ class ExampleApplication : Application() {
         super.onCreate()
         val environment = BuildConfig.STUDIO_URL.takeIf { it.isNotEmpty() }
             ?.let { SasanaEnvironment.Custom(it) }
-            ?: SasanaEnvironment.Dev
+            ?: SasanaEnvironment.Production
         Sasana.configure(this, agentId = BuildConfig.AGENT_ID, environment = environment)
     }
 }
