@@ -19,7 +19,7 @@ class IdentityAndInitScriptTest {
         assertFalse(UuidCheck.isCanonicalV4(""))
         assertFalse(UuidCheck.isCanonicalV4(null))
         assertFalse(UuidCheck.isCanonicalV4("\"</script>"))
-        assertTrue(UuidCheck.isUuid("BD814F9D-3F35-4908-AE33-F47DCFFA1659".lowercase()))
+        assertTrue(UuidCheck.isUuid("ABCDEF01-2345-4678-89AB-CDEF01234567".lowercase()))
         assertFalse(UuidCheck.isUuid("not-a-uuid"))
     }
 
