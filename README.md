@@ -2,7 +2,7 @@
 
 Add Sasana AI chat to a mobile app in three lines.
 
-**Documentation:** https://sasana-ai.gitbook.io/sasana-ai-docs/mobile-sdk
+**Documentation:** https://sasana-ai-tech-full-api-document.gitbook.io/sasana-ai-full-api-documentation/mobile-sdk
 
 Everything about installing and using the SDK lives in the documentation above. This README only
 describes the repository.
